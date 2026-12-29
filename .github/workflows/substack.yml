@@ -1,0 +1,33 @@
+name: Substack op homepage
+on:
+  schedule:
+    - cron: "17 5 1 * *" # first day of every month
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/scripts/**", ".github/workflows/substack.yml"]
+permissions:
+  contents: write
+  pages: write
+  actions: write
+concurrency: substack
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/update_substack.py
+      - name: Commit and publish when something changed
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Update Substack articles on homepage"
+          git push
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+      - name: Keep the monthly schedule active
+        if: always()
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/substack.yml/enable"
