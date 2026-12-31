@@ -1,4 +1,4 @@
-"""Refresh the three article cards on the homepage from the Substack RSS feed.
+"""Refresh the three article cards on the homepage and the newest one on the speaker page from the Substack RSS feed.
 
 Any problem with the feed stops the script with an error and leaves the page as it is.
 intros.json holds hand-picked intro lines per article; other articles use their opening paragraph.
@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 SITE = "https://willemknaap.substack.com"
 HERE = pathlib.Path(__file__).parent
 PAGE = HERE.parents[1] / "index.html"
+SPEAKER = HERE.parents[1] / "ai-spreker" / "index.html"
 START, END = "<!-- SUBSTACK:START -->", "<!-- SUBSTACK:END -->"
 NL = "januari februari maart april mei juni juli augustus september oktober november december".split()
 EN = "January February March April May June July August September October November December".split()
@@ -87,12 +88,25 @@ def cards(xml):
     return f"<!-- feed: {', '.join(slugs)} -->\n" + "\n".join(out)
 
 
-page = PAGE.read_text("utf-8")
-if page.count(START) != 1 or page.count(END) != 1:
-    sys.exit("Substack markers not found in index.html.")
-new = page.split(START)[0] + START + "\n" + cards(read(sys.argv[1] if len(sys.argv) > 1 else None)) + "\n" + END + page.split(END)[1]
-if new == page:
-    print("No new articles.")
-else:
-    PAGE.write_text(new, "utf-8")
-    print("Homepage updated.")
+def speaker_card(block):
+    """The newest card, with the texts in the data-en form the speaker page uses."""
+    card = re.search(r'<a class="pub-card feat.*?</a>', block, re.S).group(0)
+    card = re.sub(r' data-date-nl="[^"]*" data-date-en="([^"]*)"', r' data-en="\1"', card)
+    return (card.replace('data-i18n="pub_new"', 'data-en="Latest"')
+                .replace('data-i18n="pub_read"', 'data-en="Read on Substack →"'))
+
+
+def put(path, block):
+    page = path.read_text("utf-8")
+    if page.count(START) != 1 or page.count(END) != 1:
+        sys.exit(f"Substack markers not found in {path.name}.")
+    return page, page.split(START)[0] + START + "\n" + block + "\n" + END + page.split(END)[1]
+
+
+block = cards(read(sys.argv[1] if len(sys.argv) > 1 else None))
+pages = [(PAGE, *put(PAGE, block)), (SPEAKER, *put(SPEAKER, speaker_card(block)))]
+changed = [path for path, old, new in pages if new != old]
+for path, old, new in pages:
+    if new != old:
+        path.write_text(new, "utf-8")
+print("Updated: " + ", ".join(str(c.relative_to(HERE.parents[1])) for c in changed) if changed else "No new articles.")
